@@ -42,7 +42,7 @@ const Compass = ({ lat, lng }: { lat: number, lng: number }) => {
 
 export default function App() {
   const [currentYear, setCurrentYear] = useState(2026);
-  const [targetYear, setTargetYear] = useState(1985);
+  const [targetYear, setTargetYear] = useState<number | ''>('');
   const [era, setEra] = useState<'AD' | 'BCE'>('AD');
   const [coords, setCoords] = useState({ lat: 34.0522, lng: -118.2437 }); // Default: LA
   const [locationMode, setLocationMode] = useState<'earth' | 'space'>('earth');
@@ -106,7 +106,10 @@ export default function App() {
 
   const handlePreview = async () => {
     setIsGeneratingPreview(true);
-    const actualYear = era === 'BCE' ? -Math.abs(targetYear) : Math.abs(targetYear);
+    const yearToUse = targetYear === '' ? Math.floor(Math.random() * 3000) : targetYear;
+    const eraToUse = targetYear === '' ? (Math.random() > 0.5 ? 'AD' : 'BCE') : era;
+    const actualYear = eraToUse === 'BCE' ? -Math.abs(yearToUse) : Math.abs(yearToUse);
+    
     const spaceContext = spaceLocation 
       ? `${spaceLocation} (Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z})`
       : `Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z}`;
@@ -143,7 +146,9 @@ export default function App() {
     setEraExperience(null);
     setYearEvents([]);
 
-    const actualYear = era === 'BCE' ? -Math.abs(targetYear) : Math.abs(targetYear);
+    const yearToUse = targetYear === '' ? Math.floor(Math.random() * 3000) : targetYear;
+    const eraToUse = targetYear === '' ? (Math.random() > 0.5 ? 'AD' : 'BCE') : era;
+    const actualYear = eraToUse === 'BCE' ? -Math.abs(yearToUse) : Math.abs(yearToUse);
 
     const spaceContext = spaceLocation 
       ? `${spaceLocation} (Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z})`
@@ -434,8 +439,12 @@ export default function App() {
                   <input
                     type="number"
                     value={targetYear}
-                    onChange={(e) => setTargetYear(Math.abs(parseInt(e.target.value)) || 0)}
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-2xl font-mono focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all"
+                    placeholder="Random Year"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTargetYear(val === '' ? '' : Math.abs(parseInt(val)));
+                    }}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-2xl font-mono focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all placeholder:text-white/10"
                   />
 
                   <div className="space-y-1">
