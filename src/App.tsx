@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Clock, Zap, ArrowLeft, History, MapPin, Sparkles, Video, Eye, ShieldAlert, Search, Loader2 } from 'lucide-react';
 import { Wormhole } from './components/Wormhole';
-import { getDestinationDescription, generateDestinationVideo, generateDestinationPreview, generateEraExperience, getYearEvents, resolveLocationToCoords } from './services/geminiService';
+import { getDestinationDescription, generateDestinationVideo, generateDestinationPreview, generateEraExperience, getYearEvents, resolveLocationToCoords, generateTechnicalBlueprint } from './services/geminiService';
+import { audioService } from './services/audioService';
 import { cn } from './lib/utils';
-import { Ear, Eye as EyeIcon, Wind, Users, Globe, Layers, DoorOpen, Infinity as InfinityIcon } from 'lucide-react';
+import { Ear, Eye as EyeIcon, Wind, Users, Globe, Layers, DoorOpen, Infinity as InfinityIcon, Cpu, Shield, Activity, FileText } from 'lucide-react';
 
 declare global {
   interface Window {
@@ -43,13 +44,19 @@ const Compass = ({ lat, lng }: { lat: number, lng: number }) => {
 export default function App() {
   const [currentYear, setCurrentYear] = useState(2026);
   const [targetYear, setTargetYear] = useState<number | ''>('');
+  const [targetMonth, setTargetMonth] = useState(1);
+  const [targetDay, setTargetDay] = useState(1);
+  const [targetHour, setTargetHour] = useState(12);
+  const [targetMinute, setTargetMinute] = useState(0);
+  const [targetSecond, setTargetSecond] = useState(0);
+  const [timeDilation, setTimeDilation] = useState(1.0);
   const [era, setEra] = useState<'AD' | 'BCE'>('AD');
   const [coords, setCoords] = useState({ lat: 34.0522, lng: -118.2437 }); // Default: LA
   const [locationMode, setLocationMode] = useState<'earth' | 'space'>('earth');
   const [spaceLocation, setSpaceLocation] = useState('');
   const [galacticCoords, setGalacticCoords] = useState({ x: 0, y: 0, z: 0 });
   const [isTraveling, setIsTraveling] = useState(false);
-  const [destinationInfo, setDestinationInfo] = useState<string | null>(null);
+  const [destinationInfo, setDestinationInfo] = useState<{ text: string; urls: any[] } | null>(null);
   const [destinationVideo, setDestinationVideo] = useState<string | null>(null);
   const [showArrival, setShowArrival] = useState(false);
   const [hasApiKey, setHasApiKey] = useState(false);
@@ -57,12 +64,89 @@ export default function App() {
   const [videoEnabled, setVideoEnabled] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [eraExperience, setEraExperience] = useState<{ sights: string; sounds: string; smells: string; social: string } | null>(null);
-  const [yearEvents, setYearEvents] = useState<{ title: string; description: string }[]>([]);
+  const [yearEvents, setYearEvents] = useState<{ 
+    title: string; 
+    description: string;
+    type: 'historical' | 'celestial';
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+  }[]>([]);
+  const [visualGallery, setVisualGallery] = useState<string[]>([]);
+  const [isGeneratingNewVisual, setIsGeneratingNewVisual] = useState(false);
+
+  const handleGenerateNewVisual = async () => {
+    if (isGeneratingNewVisual) return;
+    setIsGeneratingNewVisual(true);
+    
+    try {
+      const actualYear = currentYear; // Use the year we are currently at
+
+      const timeString = `${targetMonth}/${targetDay} ${targetHour.toString().padStart(2, '0')}:${targetMinute.toString().padStart(2, '0')}:${targetSecond.toString().padStart(2, '0')}`;
+      const dilationContext = `Time Dilation: ${timeDilation}x`;
+
+      const spaceContext = spaceLocation 
+        ? `${spaceLocation} (Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z})`
+        : `Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z}`;
+
+      const visualResult = (videoEnabled && hasApiKey && !isSimulationMode)
+        ? await generateDestinationVideo(
+            actualYear, 
+            locationMode === 'earth' ? coords.lat : undefined, 
+            locationMode === 'earth' ? coords.lng : undefined,
+            locationMode === 'space' ? spaceContext : undefined,
+            timeline,
+            `${specificEvent} (Precise Time: ${timeString}, ${dilationContext}, Variation: ${Math.random().toString(36).substring(7)})`
+          )
+        : await generateDestinationPreview(
+            actualYear, 
+            locationMode === 'earth' ? coords.lat : undefined, 
+            locationMode === 'earth' ? coords.lng : undefined,
+            locationMode === 'space' ? spaceContext : undefined,
+            timeline,
+            `${specificEvent} (Precise Time: ${timeString}, ${dilationContext}, Variation: ${Math.random().toString(36).substring(7)})`
+          );
+
+      if (visualResult) {
+        setDestinationVideo(visualResult);
+        setVisualGallery(prev => [visualResult, ...prev].slice(0, 5));
+      }
+    } catch (error) {
+      console.error("Error generating new visual:", error);
+    } finally {
+      setIsGeneratingNewVisual(false);
+    }
+  };
   const [timeline, setTimeline] = useState<'prime' | 'alternate' | 'multiverse' | 'portal'>('prime');
   const [specificEvent, setSpecificEvent] = useState('');
   const [locationAssistant, setLocationAssistant] = useState('');
   const [isResolvingLocation, setIsResolvingLocation] = useState(false);
   const [isSimulationMode, setIsSimulationMode] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
+  const [showBlueprint, setShowBlueprint] = useState(false);
+  const [blueprint, setBlueprint] = useState<{ power: string; materials: string[]; mechanism: string; safety: string; maintenance: string } | null>(null);
+  const [isGeneratingBlueprint, setIsGeneratingBlueprint] = useState(false);
+
+  const handleToggleBlueprint = async () => {
+    if (showBlueprint) {
+      setShowBlueprint(false);
+      return;
+    }
+
+    setShowBlueprint(true);
+    if (!blueprint) {
+      setIsGeneratingBlueprint(true);
+      const yearToUse = targetYear === '' ? currentYear : targetYear;
+      const loc = locationMode === 'earth' ? `${coords.lat}, ${coords.lng}` : spaceLocation || 'Deep Space';
+      const result = await generateTechnicalBlueprint(Number(yearToUse), loc);
+      setBlueprint(result);
+      setIsGeneratingBlueprint(false);
+    }
+  };
 
   // Preview state
   const [isPreviewing, setIsPreviewing] = useState(false);
@@ -71,6 +155,13 @@ export default function App() {
 
   useEffect(() => {
     checkApiKey();
+    
+    // Check if first time user
+    const hasSeenTutorial = localStorage.getItem('chronos_tutorial_seen');
+    if (!hasSeenTutorial) {
+      setShowTutorial(true);
+    }
+
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition((position) => {
         setCoords({
@@ -82,6 +173,22 @@ export default function App() {
       });
     }
   }, []);
+
+  const handleEventClick = (event: typeof yearEvents[0]) => {
+    setTargetYear(Math.abs(event.year));
+    setEra(event.year < 0 ? 'BCE' : 'AD');
+    setTargetMonth(event.month);
+    setTargetDay(event.day);
+    setTargetHour(event.hour);
+    setTargetMinute(event.minute);
+    setTargetSecond(event.second);
+    
+    // Smooth scroll to top to see the changes
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    
+    // Optional: Close arrival view to show the updated inputs
+    setShowArrival(false);
+  };
 
   const checkApiKey = async () => {
     const selected = await window.aistudio.hasSelectedApiKey();
@@ -104,12 +211,63 @@ export default function App() {
     setIsResolvingLocation(false);
   };
 
+  const handleCloseTutorial = () => {
+    setShowTutorial(false);
+    localStorage.setItem('chronos_tutorial_seen', 'true');
+  };
+
+  const tutorialSteps = [
+    {
+      title: "Welcome to Chronos Gate",
+      description: "You are about to embark on a journey through time and space. Let's get you calibrated.",
+      icon: Clock
+    },
+    {
+      title: "Select Your Timeline",
+      description: "Choose between the Prime timeline, Alternate realities, or even the Multiverse. Each offers a unique perspective on existence.",
+      icon: Globe
+    },
+    {
+      title: "Target Your Destination",
+      description: "Enter a year and era (AD/BCE). Leave it empty for a random surprise jump across the eons.",
+      icon: History
+    },
+    {
+      title: "Earth or Cosmos?",
+      description: "Travel to specific coordinates on Earth or venture into the deep Cosmos by specifying galactic coordinates.",
+      icon: MapPin
+    },
+    {
+      title: "Location Assistant",
+      description: "Not sure about coordinates? Type a place name (e.g., 'Ancient Rome') and our AI will resolve it for you. The compass will help you orient.",
+      icon: Search
+    },
+    {
+      title: "Specific Events",
+      description: "Want to witness something specific? Add an optional event like 'The Great Fire' or 'A Future Festival' to refine your destination.",
+      icon: Sparkles
+    },
+    {
+      title: "Relativistic Dilation",
+      description: "Adjust the flow of time. Accelerate or decelerate the local timeline relative to your point of origin.",
+      icon: Wind
+    },
+    {
+      title: "Initiate the Jump",
+      description: "Once calibrated, hit JUMP. You can also PREVIEW your destination before committing to the displacement.",
+      icon: Zap
+    }
+  ];
+
   const handlePreview = async () => {
     setIsGeneratingPreview(true);
     const yearToUse = targetYear === '' ? Math.floor(Math.random() * 3000) : targetYear;
     const eraToUse = targetYear === '' ? (Math.random() > 0.5 ? 'AD' : 'BCE') : era;
     const actualYear = eraToUse === 'BCE' ? -Math.abs(yearToUse) : Math.abs(yearToUse);
     
+    const timeString = `${targetMonth}/${targetDay} ${targetHour.toString().padStart(2, '0')}:${targetMinute.toString().padStart(2, '0')}:${targetSecond.toString().padStart(2, '0')}`;
+    const dilationContext = `Time Dilation: ${timeDilation}x`;
+
     const spaceContext = spaceLocation 
       ? `${spaceLocation} (Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z})`
       : `Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z}`;
@@ -117,7 +275,7 @@ export default function App() {
     if (isSimulationMode) {
       // Mock preview
       await new Promise(resolve => setTimeout(resolve, 1000));
-      setPreviewImage(`https://picsum.photos/seed/${actualYear}${locationMode}${spaceLocation}/1280/720`);
+      setPreviewImage(`https://picsum.photos/seed/${actualYear}${locationMode}${spaceLocation}${timeString}${timeDilation}/1280/720`);
       setIsGeneratingPreview(false);
       setIsPreviewing(true);
       return;
@@ -129,7 +287,7 @@ export default function App() {
       locationMode === 'earth' ? coords.lng : undefined,
       locationMode === 'space' ? spaceContext : undefined,
       timeline,
-      specificEvent
+      `${specificEvent} (Precise Time: ${timeString}, ${dilationContext})`
     );
     setPreviewImage(img);
     setIsGeneratingPreview(false);
@@ -146,9 +304,15 @@ export default function App() {
     setEraExperience(null);
     setYearEvents([]);
 
+    audioService.playEngage();
+    audioService.startWormholeHum();
+
     const yearToUse = targetYear === '' ? Math.floor(Math.random() * 3000) : targetYear;
     const eraToUse = targetYear === '' ? (Math.random() > 0.5 ? 'AD' : 'BCE') : era;
     const actualYear = eraToUse === 'BCE' ? -Math.abs(yearToUse) : Math.abs(yearToUse);
+
+    const timeString = `${targetMonth}/${targetDay} ${targetHour.toString().padStart(2, '0')}:${targetMinute.toString().padStart(2, '0')}:${targetSecond.toString().padStart(2, '0')}`;
+    const dilationContext = `Time Dilation: ${timeDilation}x`;
 
     const spaceContext = spaceLocation 
       ? `${spaceLocation} (Galactic Coords: X:${galacticCoords.x}, Y:${galacticCoords.y}, Z:${galacticCoords.z})`
@@ -160,8 +324,8 @@ export default function App() {
       
       const eventText = specificEvent ? ` specifically during the event: "${specificEvent}"` : "";
       // Mock data
-      const mockInfo = `[SIMULATION] You have arrived in the year ${actualYear > 0 ? actualYear + ' AD' : Math.abs(actualYear) + ' BCE'}${eventText}. The temporal reconstruction shows a vibrant world filled with the echoes of a lost era.`;
-      const mockVisual = `https://picsum.photos/seed/${actualYear}${locationMode}${spaceLocation}${specificEvent}/1280/720`;
+      const mockInfo = `[SIMULATION] You have arrived in the year ${actualYear > 0 ? actualYear + ' AD' : Math.abs(actualYear) + ' BCE'} at ${timeString}${eventText}. Time dilation is currently active at ${timeDilation}x, causing the local flow of time to feel ${timeDilation > 1 ? 'accelerated' : 'decelerated'}.`;
+      const mockVisual = `https://picsum.photos/seed/${actualYear}${locationMode}${spaceLocation}${specificEvent}${timeString}${timeDilation}/1280/720`;
       const mockExperience = {
         sights: "Reconstructed vistas of a bygone age.",
         sounds: "The rhythmic hum of a simulated atmosphere.",
@@ -169,23 +333,41 @@ export default function App() {
         social: "Echoes of inhabitants captured in the temporal data."
       };
       const mockEvents = [
-        { title: "Temporal Reconstruction", description: "The gate has successfully mapped the local timeline." },
-        { title: "Era Synchronization", description: "Sensory data has been calibrated for maximum immersion." },
-        { title: "Data Integrity Check", description: "The simulation is running at 99.9% accuracy." }
+        { 
+          title: "Temporal Reconstruction", 
+          description: "The gate has successfully mapped the local timeline.",
+          type: 'historical' as const,
+          year: actualYear, month: targetMonth, day: targetDay, hour: targetHour, minute: targetMinute, second: targetSecond
+        },
+        { 
+          title: "Era Synchronization", 
+          description: "Sensory data has been calibrated for maximum immersion.",
+          type: 'historical' as const,
+          year: actualYear, month: targetMonth, day: targetDay, hour: targetHour, minute: targetMinute, second: targetSecond
+        },
+        { 
+          title: "Celestial Alignment", 
+          description: "A rare planetary conjunction is visible in the local sky.",
+          type: 'celestial' as const,
+          year: actualYear, month: targetMonth, day: targetDay, hour: targetHour, minute: targetMinute, second: targetSecond
+        }
       ];
 
       const elapsedTime = Date.now() - startTime;
       const remainingTime = Math.max(0, 3000 - elapsedTime);
 
       setTimeout(() => {
-        setDestinationInfo(mockInfo);
+        setDestinationInfo({ text: mockInfo, urls: [] });
         setDestinationVideo(mockVisual);
+        setVisualGallery([mockVisual]);
         setEraExperience(mockExperience);
         setYearEvents(mockEvents);
         setCurrentYear(actualYear);
         setIsTraveling(false);
         setIsGeneratingVideo(false);
         setShowArrival(true);
+        audioService.stopWormholeHum();
+        audioService.playArrival();
       }, remainingTime);
       return;
     }
@@ -197,7 +379,7 @@ export default function App() {
       locationMode === 'earth' ? coords.lng : undefined,
       locationMode === 'space' ? spaceContext : undefined,
       timeline,
-      specificEvent
+      `${specificEvent} (Precise Time: ${timeString}, ${dilationContext})`
     );
 
     const visualPromise = (videoEnabled && hasApiKey)
@@ -207,7 +389,7 @@ export default function App() {
           locationMode === 'earth' ? coords.lng : undefined,
           locationMode === 'space' ? spaceContext : undefined,
           timeline,
-          specificEvent
+          `${specificEvent} (Precise Time: ${timeString}, ${dilationContext})`
         )
       : generateDestinationPreview(
           actualYear, 
@@ -215,7 +397,7 @@ export default function App() {
           locationMode === 'earth' ? coords.lng : undefined,
           locationMode === 'space' ? spaceContext : undefined,
           timeline,
-          specificEvent
+          `${specificEvent} (Precise Time: ${timeString}, ${dilationContext})`
         );
 
     const experiencePromise = generateEraExperience(
@@ -224,10 +406,10 @@ export default function App() {
       locationMode === 'earth' ? coords.lng : undefined,
       locationMode === 'space' ? spaceContext : undefined,
       timeline,
-      specificEvent
+      `${specificEvent} (Precise Time: ${timeString}, ${dilationContext})`
     );
 
-    const eventsPromise = getYearEvents(actualYear, timeline);
+    const eventsPromise = getYearEvents(actualYear, timeline, timeString);
     
     // Simulate travel time (min 4s)
     const startTime = Date.now();
@@ -269,12 +451,15 @@ export default function App() {
       setTimeout(() => {
         setDestinationInfo(info);
         setDestinationVideo(visualResult);
+        if (visualResult) setVisualGallery([visualResult]);
         setEraExperience(experience);
         setYearEvents(events);
         setCurrentYear(actualYear);
         setIsTraveling(false);
         setIsGeneratingVideo(false);
         setShowArrival(true);
+        audioService.stopWormholeHum();
+        audioService.playArrival();
       }, remainingTime);
     } catch (error: any) {
       console.error("Travel error:", error);
@@ -283,7 +468,7 @@ export default function App() {
       
       // Fallback for other errors
       setShowArrival(true);
-      setDestinationInfo("The temporal currents are unstable, but you have reached your destination.");
+      setDestinationInfo({ text: "The temporal currents are unstable, but you have reached your destination.", urls: [] });
     }
   };
 
@@ -291,6 +476,7 @@ export default function App() {
     setShowArrival(false);
     setDestinationInfo(null);
     setDestinationVideo(null);
+    setVisualGallery([]);
     setEraExperience(null);
     setPreviewImage(null);
     setIsPreviewing(false);
@@ -310,9 +496,87 @@ export default function App() {
 
   return (
     <div className="min-h-screen text-white font-sans selection:bg-purple-500/30 overflow-hidden">
-      <Wormhole isTraveling={isTraveling} />
+      <Wormhole isTraveling={isTraveling} dilationFactor={timeDilation} />
 
       {/* Main UI Overlay */}
+      <AnimatePresence>
+        {showTutorial && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/80 backdrop-blur-md"
+          >
+            <motion.div 
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              className="w-full max-w-md bg-zinc-900 border border-white/10 rounded-3xl p-8 shadow-2xl relative overflow-hidden"
+            >
+              <div className="absolute top-0 left-0 w-full h-1 bg-white/5">
+                <motion.div 
+                  className="h-full bg-purple-500"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${((tutorialStep + 1) / tutorialSteps.length) * 100}%` }}
+                />
+              </div>
+
+              <button 
+                onClick={handleCloseTutorial}
+                className="absolute top-4 right-4 text-white/20 hover:text-white/60 transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5 rotate-180" />
+              </button>
+
+              <div className="space-y-6">
+                <div className="w-16 h-16 bg-purple-500/10 rounded-2xl flex items-center justify-center border border-purple-500/20 mx-auto">
+                  {React.createElement(tutorialSteps[tutorialStep].icon, { className: "w-8 h-8 text-purple-400" })}
+                </div>
+
+                <div className="text-center space-y-2">
+                  <h2 className="text-2xl font-bold tracking-tight">{tutorialSteps[tutorialStep].title}</h2>
+                  <p className="text-white/60 leading-relaxed">{tutorialSteps[tutorialStep].description}</p>
+                </div>
+
+                <div className="flex gap-3 pt-4">
+                  {tutorialStep > 0 && (
+                    <button 
+                      onClick={() => setTutorialStep(prev => prev - 1)}
+                      className="flex-1 py-3 px-4 rounded-xl border border-white/10 hover:bg-white/5 transition-all font-semibold text-sm"
+                    >
+                      Back
+                    </button>
+                  )}
+                  <button 
+                    onClick={() => {
+                      if (tutorialStep < tutorialSteps.length - 1) {
+                        setTutorialStep(prev => prev + 1);
+                      } else {
+                        handleCloseTutorial();
+                      }
+                    }}
+                    className="flex-[2] py-3 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 transition-all font-semibold text-sm shadow-lg shadow-purple-600/20"
+                  >
+                    {tutorialStep === tutorialSteps.length - 1 ? "Begin Journey" : "Next"}
+                  </button>
+                </div>
+
+                <div className="flex justify-center gap-1.5">
+                  {tutorialSteps.map((_, i) => (
+                    <div 
+                      key={i}
+                      className={cn(
+                        "w-1.5 h-1.5 rounded-full transition-all",
+                        i === tutorialStep ? "bg-purple-500 w-4" : "bg-white/10"
+                      )}
+                    />
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <AnimatePresence mode="wait">
         {!isTraveling && !showArrival && !isPreviewing && (
           <motion.main
@@ -357,14 +621,26 @@ export default function App() {
             )}
 
             <div className="max-w-md w-full bg-black/40 backdrop-blur-xl border border-white/10 rounded-3xl p-8 shadow-2xl">
-              <div className="flex items-center gap-3 mb-8">
-                <div className="p-3 bg-purple-500/20 rounded-2xl">
-                  <Clock className="w-6 h-6 text-purple-400" />
+              <div className="flex items-center justify-between mb-8">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 bg-purple-500/20 rounded-2xl">
+                    <DoorOpen className="w-6 h-6 text-purple-400" />
+                  </div>
+                  <div>
+                    <h1 className="text-2xl font-bold tracking-tight">Chronos Gate</h1>
+                    <p className="text-xs text-white/50 uppercase tracking-widest">Stargate Displacement Unit</p>
+                  </div>
                 </div>
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight">Chronos Gate</h1>
-                  <p className="text-xs text-white/50 uppercase tracking-widest">Temporal & Spatial Displacement</p>
-                </div>
+                <button 
+                  onClick={() => {
+                    setTutorialStep(0);
+                    setShowTutorial(true);
+                  }}
+                  className="p-2 rounded-xl bg-white/5 border border-white/10 text-white/40 hover:text-white/60 transition-all"
+                  title="Tutorial"
+                >
+                  <History className="w-5 h-5" />
+                </button>
               </div>
 
               <div className="space-y-6">
@@ -446,6 +722,73 @@ export default function App() {
                     }}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-2xl font-mono focus:outline-none focus:ring-2 focus:ring-purple-500/50 transition-all placeholder:text-white/10"
                   />
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[10px] font-semibold text-white/30 uppercase">Temporal Precision</label>
+                      <div className="flex items-center gap-1.5">
+                        <div className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                        <span className="text-[8px] font-bold text-amber-500/60 uppercase tracking-tighter">Solar Clock Active</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-5 gap-2">
+                      {[
+                        { label: 'Month', value: targetMonth, setter: setTargetMonth, min: 1, max: 12 },
+                        { label: 'Day', value: targetDay, setter: setTargetDay, min: 1, max: 31 },
+                        { label: 'Hour', value: targetHour, setter: setTargetHour, min: 0, max: 23 },
+                        { label: 'Min', value: targetMinute, setter: setTargetMinute, min: 0, max: 59 },
+                        { label: 'Sec', value: targetSecond, setter: setTargetSecond, min: 0, max: 59 }
+                      ].map((field) => (
+                        <div key={field.label} className="space-y-1">
+                          <label className="text-[8px] text-white/20 uppercase ml-1">{field.label}</label>
+                          <input
+                            type="number"
+                            min={field.min}
+                            max={field.max}
+                            value={field.value}
+                            onChange={(e) => field.setter(parseInt(e.target.value) || field.min)}
+                            className="w-full bg-white/5 border border-white/10 rounded-lg px-2 py-1.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-purple-500/30"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    
+                    {/* Solar Clock Visualization */}
+                    <div className="relative h-1 bg-white/5 rounded-full overflow-hidden mt-2">
+                      <motion.div 
+                        className="absolute top-0 left-0 h-full bg-gradient-to-r from-amber-500/20 via-amber-500 to-amber-500/20"
+                        animate={{ left: `${(targetHour / 24) * 100}%` }}
+                        style={{ width: '20%' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-white/40 uppercase tracking-wider">Relativistic Dilation</label>
+                      <span className="text-xs font-mono text-purple-400 font-bold">{timeDilation.toFixed(1)}x</span>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <input 
+                        type="range" 
+                        min="0.1" 
+                        max="10.0" 
+                        step="0.1" 
+                        value={timeDilation}
+                        onChange={(e) => setTimeDilation(parseFloat(e.target.value))}
+                        className="flex-1 accent-purple-500 bg-white/5 h-1 rounded-full appearance-none cursor-pointer"
+                      />
+                      <button 
+                        onClick={() => setTimeDilation(1.0)}
+                        className="text-[10px] font-bold text-white/20 hover:text-white/60 uppercase tracking-tighter"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                    <p className="text-[8px] text-white/20 italic">Adjust the local flow of time relative to the home timeline.</p>
+                  </div>
+
+                  <div className="h-px bg-white/10" />
 
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-white/40 uppercase tracking-wider">Specific Event (Optional)</label>
@@ -662,7 +1005,7 @@ export default function App() {
                   >
                     <div className="relative z-10 flex items-center justify-center gap-2">
                       <Zap className="w-5 h-5 fill-current" />
-                      <span>JUMP</span>
+                      <span>ENGAGE GATE</span>
                     </div>
                   </button>
                 </div>
@@ -745,11 +1088,28 @@ export default function App() {
               transition={{ duration: 2, repeat: Infinity }}
               className="text-center"
             >
-              <h2 className="text-5xl font-black tracking-tighter italic uppercase mb-2">Piercing Spacetime</h2>
+              <h2 className="text-5xl font-black tracking-tighter italic uppercase mb-2">Dialing Spacetime</h2>
               <p className="text-purple-400 font-mono text-xs tracking-[0.5em] animate-pulse">
-                {isGeneratingVideo ? "GENERATING TEMPORAL VISUALS..." : "SYNCHRONIZING..."}
+                {isGeneratingVideo ? "ESTABLISHING WORMHOLE..." : "LOCKING CHEVRONS..."}
               </p>
-                  <div className="flex justify-center gap-1 mt-4">
+              
+              <div className="relative w-32 h-32 mx-auto mt-8">
+                <motion.div 
+                  animate={{ rotate: 360 }}
+                  transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+                  className="absolute inset-0 border-4 border-dashed border-purple-500/30 rounded-full"
+                />
+                <motion.div 
+                  animate={{ rotate: -360 }}
+                  transition={{ duration: 8, repeat: Infinity, ease: "linear" }}
+                  className="absolute inset-4 border-2 border-dotted border-purple-400/20 rounded-full"
+                />
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="w-2 h-2 bg-white rounded-full shadow-[0_0_15px_rgba(255,255,255,0.8)] animate-ping" />
+                </div>
+              </div>
+
+              <div className="flex justify-center gap-1 mt-8">
                     {[0, 1, 2].map((i) => (
                       <motion.div
                         key={i}
@@ -787,9 +1147,27 @@ export default function App() {
 
                   <div className="relative">
                     <div className="absolute -inset-4 bg-purple-500/10 blur-2xl rounded-full" />
-                    <p className="relative text-xl font-serif italic leading-relaxed text-white/90">
-                      "{destinationInfo}"
-                    </p>
+                    <div className="relative space-y-4">
+                      <p className="text-xl font-serif italic leading-relaxed text-white/90">
+                        "{destinationInfo?.text}"
+                      </p>
+                      {destinationInfo?.urls && destinationInfo.urls.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-2">
+                          {destinationInfo.urls.map((url, idx) => (
+                            <a 
+                              key={idx}
+                              href={url.uri}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-white/5 border border-white/10 text-[9px] font-mono text-white/40 hover:bg-white/10 hover:text-white/60 transition-all"
+                            >
+                              <Globe className="w-2.5 h-2.5" />
+                              {url.title || 'Historical Record'}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {eraExperience && (
@@ -839,10 +1217,43 @@ export default function App() {
                             initial={{ opacity: 0, x: -10 }}
                             animate={{ opacity: 1, x: 0 }}
                             transition={{ delay: 0.5 + (idx * 0.1) }}
-                            className="p-4 bg-white/5 border border-white/10 rounded-2xl group hover:bg-white/10 transition-colors"
+                            onClick={() => handleEventClick(event)}
+                            className={cn(
+                              "p-4 border rounded-2xl group transition-all cursor-pointer relative overflow-hidden",
+                              event.type === 'celestial' 
+                                ? "bg-amber-500/5 border-amber-500/20 hover:bg-amber-500/10 hover:border-amber-500/40" 
+                                : "bg-white/5 border-white/10 hover:bg-purple-500/10 hover:border-purple-500/30"
+                            )}
                           >
-                            <h4 className="text-xs font-bold text-purple-400 mb-1 group-hover:text-purple-300 transition-colors">{event.title}</h4>
-                            <p className="text-[11px] text-white/60 leading-relaxed">{event.description}</p>
+                            <div className="absolute top-0 right-0 p-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                              {event.type === 'celestial' ? (
+                                <Sparkles className="w-3 h-3 text-amber-400" />
+                              ) : (
+                                <Zap className="w-3 h-3 text-purple-400" />
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mb-1">
+                              {event.type === 'celestial' ? (
+                                <div className="p-1 rounded-md bg-amber-500/20">
+                                  <Globe className="w-3 h-3 text-amber-400" />
+                                </div>
+                              ) : (
+                                <div className="p-1 rounded-md bg-purple-500/20">
+                                  <History className="w-3 h-3 text-purple-400" />
+                                </div>
+                              )}
+                              <h4 className={cn(
+                                "text-xs font-bold transition-colors",
+                                event.type === 'celestial' ? "text-amber-400 group-hover:text-amber-300" : "text-purple-400 group-hover:text-purple-300"
+                              )}>
+                                {event.title}
+                              </h4>
+                            </div>
+                            <p className="text-[11px] text-white/60 leading-relaxed mb-2">{event.description}</p>
+                            <div className="flex items-center gap-2 text-[8px] font-mono text-white/20 uppercase tracking-tighter">
+                              <Clock className="w-2 h-2" />
+                              {event.year < 0 ? `${Math.abs(event.year)} BCE` : `${event.year} AD`} • {event.month}/{event.day} • {event.hour.toString().padStart(2, '0')}:{event.minute.toString().padStart(2, '0')}
+                            </div>
                           </motion.div>
                         ))}
                       </div>
@@ -867,10 +1278,40 @@ export default function App() {
                       <History className="w-4 h-4" />
                       Return to Present
                     </button>
+                    <button
+                      onClick={handleToggleBlueprint}
+                      className="flex items-center gap-2 px-6 py-3 rounded-full bg-white/5 border border-white/10 hover:bg-white/10 transition-all text-sm font-semibold group"
+                    >
+                      <FileText className="w-4 h-4 text-purple-400" />
+                      Technical Schematics
+                    </button>
                   </div>
                 </div>
 
                 <div className="relative aspect-video rounded-3xl overflow-hidden border border-white/10 bg-black/40 group">
+                  {/* HUD Overlays */}
+                  <div className="absolute inset-0 z-10 pointer-events-none">
+                    <div className="absolute top-4 left-4 flex flex-col gap-1">
+                      <div className="flex items-center gap-2">
+                        <div className="w-1 h-1 bg-purple-500 rounded-full animate-pulse" />
+                        <span className="text-[8px] font-mono text-purple-400/60 uppercase tracking-widest">Signal Strength: 98%</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="w-1 h-1 bg-purple-500 rounded-full animate-pulse" />
+                        <span className="text-[8px] font-mono text-purple-400/60 uppercase tracking-widest">Temporal Sync: Locked</span>
+                      </div>
+                    </div>
+                    
+                    <div className="absolute top-4 right-4 text-[8px] font-mono text-white/20 uppercase text-right">
+                      Sector: {locationMode === 'earth' ? 'Sol-3' : 'Deep Space'}<br />
+                      Grid: {coords.lat.toFixed(2)} / {coords.lng.toFixed(2)}
+                    </div>
+
+                    <div className="absolute inset-0 border-[20px] border-transparent border-t-white/5 border-b-white/5" />
+                    <div className="absolute top-1/2 left-4 -translate-y-1/2 w-1 h-24 bg-white/5 rounded-full" />
+                    <div className="absolute top-1/2 right-4 -translate-y-1/2 w-1 h-24 bg-white/5 rounded-full" />
+                  </div>
+
                   {destinationVideo ? (
                     destinationVideo.startsWith('data:image') ? (
                       <img 
@@ -901,8 +1342,181 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {/* Visual Controls & Gallery */}
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 text-white/40">
+                      <Video className="w-4 h-4" />
+                      <span className="text-[10px] font-bold uppercase tracking-widest">Temporal Captures</span>
+                    </div>
+                    <button
+                      onClick={handleGenerateNewVisual}
+                      disabled={isGeneratingNewVisual}
+                      className="flex items-center gap-2 px-4 py-2 rounded-xl bg-purple-500/20 border border-purple-500/30 text-purple-400 text-[10px] font-bold uppercase tracking-wider hover:bg-purple-500/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isGeneratingNewVisual ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Zap className="w-3 h-3" />
+                      )}
+                      {isGeneratingNewVisual ? "Capturing..." : "New Capture"}
+                    </button>
+                  </div>
+
+                  <div className="flex gap-3 overflow-x-auto pb-2 custom-scrollbar">
+                    {visualGallery.map((visual, idx) => (
+                      <motion.button
+                        key={idx}
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ delay: idx * 0.1 }}
+                        onClick={() => setDestinationVideo(visual)}
+                        className={cn(
+                          "relative w-24 aspect-video rounded-xl overflow-hidden border-2 shrink-0 transition-all",
+                          destinationVideo === visual ? "border-purple-500 shadow-[0_0_10px_rgba(168,85,247,0.4)]" : "border-white/10 hover:border-white/30"
+                        )}
+                      >
+                        {visual.startsWith('data:image') || visual.includes('picsum') ? (
+                          <img src={visual} alt={`Capture ${idx}`} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                        ) : (
+                          <video src={visual} className="w-full h-full object-cover" muted />
+                        )}
+                        {destinationVideo === visual && (
+                          <div className="absolute inset-0 bg-purple-500/20 flex items-center justify-center">
+                            <Eye className="w-4 h-4 text-white" />
+                          </div>
+                        )}
+                      </motion.button>
+                    ))}
+                    {visualGallery.length === 0 && (
+                      <div className="w-full py-8 text-center border-2 border-dashed border-white/5 rounded-2xl">
+                        <p className="text-[10px] font-mono text-white/20 uppercase tracking-widest">No captures available</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Technical Schematics Modal */}
+      <AnimatePresence>
+        {showBlueprint && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+          >
+            <motion.div
+              initial={{ scale: 0.9, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.9, y: 20 }}
+              className="max-w-3xl w-full bg-[#141414] border border-white/20 rounded-[2rem] overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+            >
+              {/* Header - Recipe 1 style */}
+              <div className="p-6 border-bottom border-white/10 flex items-center justify-between bg-white/5">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 text-purple-400">
+                    <Cpu className="w-5 h-5" />
+                    <h3 className="text-xs font-bold uppercase tracking-[0.3em]">System Schematics</h3>
+                  </div>
+                  <p className="text-[10px] font-mono text-white/40 uppercase">Project: Chronos Gate • Build v4.2.0-Alpha</p>
+                </div>
+                <button 
+                  onClick={() => setShowBlueprint(false)}
+                  className="p-2 hover:bg-white/10 rounded-full transition-colors"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-8 custom-scrollbar">
+                {isGeneratingBlueprint ? (
+                  <div className="h-64 flex flex-col items-center justify-center space-y-4">
+                    <Loader2 className="w-8 h-8 text-purple-500 animate-spin" />
+                    <p className="text-[10px] font-mono text-purple-400 uppercase tracking-widest animate-pulse">Accessing Encrypted Schematics...</p>
+                  </div>
+                ) : blueprint && (
+                  <div className="grid md:grid-cols-2 gap-8">
+                    {/* Power Section */}
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-2 text-white/40 border-b border-white/5 pb-2">
+                        <Zap className="w-4 h-4" />
+                        <span className="text-[10px] font-bold uppercase tracking-widest">Energy Requirements</span>
+                      </div>
+                      <div className="p-4 bg-white/5 rounded-2xl border border-white/10">
+                        <p className="text-sm font-mono text-purple-300 leading-relaxed">{blueprint.power}</p>
+                      </div>
+                    </div>
+
+                    {/* Materials Section */}
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-2 text-white/40 border-b border-white/5 pb-2">
+                        <Layers className="w-4 h-4" />
+                        <span className="text-[10px] font-bold uppercase tracking-widest">Exotic Materials</span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2">
+                        {blueprint.materials.map((mat, i) => (
+                          <div key={i} className="flex items-center gap-3 p-3 bg-white/5 rounded-xl border border-white/10">
+                            <div className="w-1.5 h-1.5 rounded-full bg-purple-500" />
+                            <span className="text-xs text-white/70">{mat}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Mechanism Section */}
+                    <div className="md:col-span-2 space-y-4">
+                      <div className="flex items-center gap-2 text-white/40 border-b border-white/5 pb-2">
+                        <Activity className="w-4 h-4" />
+                        <span className="text-[10px] font-bold uppercase tracking-widest">Displacement Mechanism</span>
+                      </div>
+                      <div className="p-6 bg-white/5 rounded-2xl border border-white/10 relative overflow-hidden">
+                        <div className="absolute top-0 right-0 p-4 opacity-10">
+                          <InfinityIcon className="w-24 h-24" />
+                        </div>
+                        <p className="text-sm text-white/80 leading-relaxed relative z-10 font-serif italic">
+                          {blueprint.mechanism}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Safety Section */}
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-2 text-white/40 border-b border-white/5 pb-2">
+                        <Shield className="w-4 h-4" />
+                        <span className="text-[10px] font-bold uppercase tracking-widest">Containment & Safety</span>
+                      </div>
+                      <div className="p-4 bg-amber-500/5 rounded-2xl border border-amber-500/20">
+                        <p className="text-xs text-amber-200/70 leading-relaxed">{blueprint.safety}</p>
+                      </div>
+                    </div>
+
+                    {/* Maintenance Section */}
+                    <div className="space-y-4">
+                      <div className="flex items-center gap-2 text-white/40 border-b border-white/5 pb-2">
+                        <Clock className="w-4 h-4" />
+                        <span className="text-[10px] font-bold uppercase tracking-widest">Maintenance Cycle</span>
+                      </div>
+                      <div className="p-4 bg-white/5 rounded-2xl border border-white/10">
+                        <p className="text-xs text-white/60 leading-relaxed">{blueprint.maintenance}</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="p-4 border-t border-white/10 bg-black/40 text-center">
+                <p className="text-[8px] font-mono text-white/20 uppercase tracking-[0.5em]">
+                  Confidential • Unauthorized Reproduction Prohibited by Temporal Law
+                </p>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

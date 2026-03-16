@@ -43,12 +43,18 @@ export async function getDestinationDescription(year: number, lat?: number, lng?
       config: {
         temperature: 0.8,
         topP: 0.95,
+        tools: [{ googleSearch: {} }]
       }
     });
-    return response.text || "The air feels different here. You have arrived.";
+
+    const text = response.text || "The air feels different here. You have arrived.";
+    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+    const urls = chunks?.map((c: any) => c.web).filter(Boolean) || [];
+
+    return { text, urls };
   } catch (error) {
     console.error("Error fetching destination description:", error);
-    return "The temporal currents are unstable, but you have reached your destination.";
+    return { text: "The temporal currents are unstable, but you have reached your destination.", urls: [] };
   }
 }
 
@@ -211,16 +217,20 @@ export async function generateDestinationVideo(year: number, lat?: number, lng?:
   }
 }
 
-export async function getYearEvents(year: number, timeline: string = 'prime') {
+export async function getYearEvents(year: number, timeline: string = 'prime', timeContext?: string) {
   const { geminiApiKey } = await getApiKeys();
   const ai = new GoogleGenAI({ apiKey: geminiApiKey });
   try {
     const formattedYear = year < 0 ? `${Math.abs(year)} BCE` : `${year} AD`;
     const timelineContext = timeline === 'prime' ? "historical" : `alternate reality (${timeline} timeline)`;
+    const preciseTime = timeContext ? ` at exactly ${timeContext}` : "";
 
     const response = await ai.models.generateContent({
       model: "gemini-3-flash-preview",
-      contents: `List 3 significant ${timelineContext} events that occurred in or around the year ${formattedYear}. For each event, provide a title and a brief one-sentence description. Return as a JSON array of objects with keys: title, description.`,
+      contents: `List 5 significant events that occurred in or around the year ${formattedYear}${preciseTime} in the ${timelineContext} timeline. 
+      Include 3 historical/social events and 2 celestial events (e.g., eclipses, meteor showers, planetary alignments).
+      For each event, provide a title, a brief one-sentence description, the type ('historical' or 'celestial'), and the most accurate year, month (1-12), day (1-31), hour (0-23), minute (0-59), and second (0-59) associated with it. 
+      Return as a JSON array of objects.`,
       config: {
         responseMimeType: "application/json",
         responseSchema: {
@@ -229,9 +239,16 @@ export async function getYearEvents(year: number, timeline: string = 'prime') {
             type: Type.OBJECT,
             properties: {
               title: { type: Type.STRING },
-              description: { type: Type.STRING }
+              description: { type: Type.STRING },
+              type: { type: Type.STRING, enum: ["historical", "celestial"] },
+              year: { type: Type.INTEGER, description: "The year of the event (negative for BCE)" },
+              month: { type: Type.INTEGER },
+              day: { type: Type.INTEGER },
+              hour: { type: Type.INTEGER },
+              minute: { type: Type.INTEGER },
+              second: { type: Type.INTEGER }
             },
-            required: ["title", "description"]
+            required: ["title", "description", "type", "year", "month", "day", "hour", "minute", "second"]
           }
         }
       }
@@ -272,5 +289,52 @@ export async function resolveLocationToCoords(locationName: string) {
   } catch (error) {
     console.error("Error resolving location:", error);
     return null;
+  }
+}
+
+export async function generateTechnicalBlueprint(year: number, location: string) {
+  const { geminiApiKey } = await getApiKeys();
+  const ai = new GoogleGenAI({ apiKey: geminiApiKey });
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: `Generate a highly detailed, pseudo-scientific technical blueprint for a "Chronos Gate" time machine capable of reaching the year ${year} at ${location}. 
+      Include the following sections:
+      1. Core Power Requirements (Energy in Petawatts, source like Zero-Point or Antimatter).
+      2. Required Exotic Materials (e.g., Chronite, Stabilized Tachyon Filaments).
+      3. Temporal Displacement Mechanism (How it works conceptually).
+      4. Safety Protocols (Radiation shielding, paradox prevention).
+      5. Maintenance Schedule.
+      
+      Return as a JSON object with keys: power, materials (array), mechanism, safety, maintenance.`,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            power: { type: Type.STRING },
+            materials: { 
+              type: Type.ARRAY,
+              items: { type: Type.STRING }
+            },
+            mechanism: { type: Type.STRING },
+            safety: { type: Type.STRING },
+            maintenance: { type: Type.STRING }
+          },
+          required: ["power", "materials", "mechanism", "safety", "maintenance"]
+        }
+      }
+    });
+
+    return JSON.parse(response.text);
+  } catch (error) {
+    console.error("Error generating blueprint:", error);
+    return {
+      power: "1.21 Gigawatts (Standard Flux)",
+      materials: ["Plutonium-239", "Flux Capacitor", "Stainless Steel Chassis"],
+      mechanism: "Temporal displacement via high-speed kinetic acceleration and electromagnetic flux.",
+      safety: "Ensure lead-lined shielding and avoid contact with past self.",
+      maintenance: "Check flux levels every 30 years or 88 miles."
+    };
   }
 }

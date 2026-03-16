@@ -1,5 +1,5 @@
 {
   "name": "Chronos Gate",
-  "description": "An immersive time travel experience through a wormhole or timegate.",
+  "description": "An immersive Stargate-inspired time travel experience with relativistic dilation and interactive temporal markers.",
   "requestFramePermissions": ["geolocation"]
 }

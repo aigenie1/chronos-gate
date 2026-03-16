@@ -5,9 +5,10 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 interface WormholeProps {
   isTraveling: boolean;
   speed?: number;
+  dilationFactor?: number;
 }
 
-export const Wormhole: React.FC<WormholeProps> = ({ isTraveling, speed = 1 }) => {
+export const Wormhole: React.FC<WormholeProps> = ({ isTraveling, speed = 1, dilationFactor = 1 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [vrSupported, setVrSupported] = useState(false);
   const sceneRef = useRef<{
@@ -36,6 +37,108 @@ export const Wormhole: React.FC<WormholeProps> = ({ isTraveling, speed = 1 }) =>
     const vrButton = VRButton.createButton(renderer);
     containerRef.current.appendChild(vrButton);
     setVrSupported(true);
+
+    // --- Stargate Structure ---
+    const gateGroup = new THREE.Group();
+    scene.add(gateGroup);
+
+    // Outer Ring
+    const ringGeometry = new THREE.TorusGeometry(10, 0.8, 16, 100);
+    const ringMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x333333, 
+      metalness: 0.9, 
+      roughness: 0.2,
+      emissive: 0x111111
+    });
+    const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+    gateGroup.add(ring);
+
+    // Inner Rotating Ring (with Glyphs)
+    const innerRingGeometry = new THREE.TorusGeometry(9.2, 0.4, 16, 100);
+    const innerRingMaterial = new THREE.MeshStandardMaterial({ 
+      color: 0x222222, 
+      metalness: 1.0, 
+      roughness: 0.1,
+      emissive: 0x000000
+    });
+    const innerRing = new THREE.Mesh(innerRingGeometry, innerRingMaterial);
+    gateGroup.add(innerRing);
+
+    // Chevrons (9 points)
+    const chevrons: THREE.Mesh[] = [];
+    for (let i = 0; i < 9; i++) {
+      const chevronGeom = new THREE.BoxGeometry(1.2, 2, 1.5);
+      const chevronMat = new THREE.MeshStandardMaterial({ 
+        color: 0x444444,
+        emissive: 0x000000
+      });
+      const chevron = new THREE.Mesh(chevronGeom, chevronMat);
+      
+      const angle = (i / 9) * Math.PI * 2;
+      chevron.position.set(
+        Math.cos(angle) * 10.5,
+        Math.sin(angle) * 10.5,
+        0
+      );
+      chevron.rotation.z = angle + Math.PI / 2;
+      gateGroup.add(chevron);
+      chevrons.push(chevron);
+    }
+
+    // Event Horizon (Shimmering Water Effect)
+    const horizonGeometry = new THREE.CircleGeometry(9, 64);
+    const horizonMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        time: { value: 0 },
+        color: { value: new THREE.Color(0x00aaff) },
+        isTraveling: { value: 0.0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float time;
+        uniform vec3 color;
+        uniform float isTraveling;
+        varying vec2 vUv;
+        
+        void main() {
+          vec2 uv = vUv * 2.0 - 1.0;
+          float dist = length(uv);
+          
+          if (dist > 1.0) discard;
+          
+          float wave = sin(dist * 20.0 - time * 5.0) * 0.5 + 0.5;
+          float ripple = sin(uv.x * 10.0 + time) * cos(uv.y * 10.0 - time) * 0.2;
+          
+          vec3 finalColor = color;
+          if (isTraveling > 0.5) {
+            finalColor = mix(color, vec3(1.0, 0.0, 1.0), sin(time) * 0.5 + 0.5);
+          }
+          
+          float alpha = mix(0.8, 0.2, dist) + wave * 0.1 + ripple;
+          gl_FragColor = vec4(finalColor * (wave + 0.5), alpha * (1.0 - isTraveling * 0.8));
+        }
+      `,
+      transparent: true,
+      side: THREE.DoubleSide
+    });
+    const eventHorizon = new THREE.Mesh(horizonGeometry, horizonMaterial);
+    eventHorizon.position.z = 0.1;
+    gateGroup.add(eventHorizon);
+
+    // Lights
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+    scene.add(ambientLight);
+    const pointLight = new THREE.PointLight(0x00aaff, 2, 50);
+    pointLight.position.set(0, 0, 5);
+    scene.add(pointLight);
+
+    gateGroup.position.z = 100; // Start far away
 
     // Complex Tunnel Geometry (Spiral Path)
     const points = [];
@@ -144,10 +247,35 @@ export const Wormhole: React.FC<WormholeProps> = ({ isTraveling, speed = 1 }) =>
     renderer.setAnimationLoop(() => {
       const delta = clock.getDelta();
       const time = clock.getElapsedTime();
-      const currentSpeed = isTraveling ? speed * 15 : speed;
+      const currentSpeed = (isTraveling ? speed * 15 : speed) * dilationFactor;
       
+      // Update Gate Components
+      innerRing.rotation.z += 0.005 * dilationFactor;
+      horizonMaterial.uniforms.time.value = time;
+      horizonMaterial.uniforms.isTraveling.value = isTraveling ? 1.0 : 0.0;
+      
+      chevrons.forEach((c, i) => {
+        const active = isTraveling || (Math.sin(time + i) > 0.8);
+        (c.material as THREE.MeshStandardMaterial).emissive.setHex(active ? 0xff4400 : 0x000000);
+        (c.material as THREE.MeshStandardMaterial).emissiveIntensity = active ? 2 : 0;
+      });
+
+      pointLight.intensity = (isTraveling ? 5 : 2) + Math.sin(time * 10) * 0.5;
+      pointLight.color.setHex(isTraveling ? 0xff00ff : 0x00aaff);
+
+      // Transition Gate vs Tunnel
+      if (isTraveling) {
+        gateGroup.position.z -= 5 * currentSpeed;
+        if (gateGroup.position.z < -50) gateGroup.visible = false;
+      } else {
+        gateGroup.visible = true;
+        gateGroup.position.z = Math.max(gateGroup.position.z - 1, 25);
+        gateGroup.rotation.y = Math.sin(time * 0.2) * 0.1;
+        gateGroup.rotation.x = Math.cos(time * 0.2) * 0.1;
+      }
+
       // Update Tunnel Shader
-      tunnelMaterial.uniforms.time.value = time;
+      tunnelMaterial.uniforms.time.value = time * dilationFactor;
       tunnelMaterial.uniforms.isTraveling.value = isTraveling ? 1.0 : 0.0;
       
       // Tunnel rotation and slight wobble
