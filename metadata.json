@@ -1,0 +1,5 @@
+{
+  "name": "Chronos Gate",
+  "description": "An immersive time travel experience through a wormhole or timegate.",
+  "requestFramePermissions": ["geolocation"]
+}
